@@ -29,7 +29,7 @@ def fetch_decode_v2():
             "toBlock": int(23328926 + 5),
         }
     )
-
+    print(logs_v2[0])
     decoded_event_v2 = decode_uniswap_v2_swap(logs_v2[0])
     print('Event of v2')
     pprint(decoded_event_v2)
@@ -55,4 +55,4 @@ def fetch_decode_v3():
 fetch_decode_v2()
 print(' ')
 print('*'*30)
-fetch_decode_v3()
+# fetch_decode_v3()
