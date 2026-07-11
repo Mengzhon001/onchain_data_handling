@@ -1,6 +1,7 @@
 import requests
 import datetime
 
+
 def get_block_number_from_datetime(dt: datetime.datetime, api_key: str) -> int:
     """
     Get the Ethereum block number for a given datetime using Etherscan API.
@@ -12,27 +13,29 @@ def get_block_number_from_datetime(dt: datetime.datetime, api_key: str) -> int:
     Returns:
         int: The Ethereum block number.
     """
-    # Convert datetime to UNIX timestamp
+    if dt.tzinfo is None:
+        raise ValueError("dt must include a timezone")
+
+    # Convert the absolute time to a UNIX timestamp.
     timestamp = int(dt.timestamp())
 
-    url = (
-        "https://api.etherscan.io/v2/api"
-        f"?chainid=1"
-        f"&module=block"
-        f"&action=getblocknobytime"
-        f"&timestamp={timestamp}"
-        f"&closest=before"
-        f"&apikey={api_key}"
+    response = requests.get(
+        "https://api.etherscan.io/v2/api",
+        params={
+            "chainid": 1,
+            "module": "block",
+            "action": "getblocknobytime",
+            "timestamp": timestamp,
+            "closest": "before",
+            "apikey": api_key,
+        },
+        timeout=10,
     )
-
-    response = requests.get(url, timeout=10)
     response.raise_for_status()
     data = response.json()
 
-    if "result" not in data:
-        raise ValueError(f"Unexpected response: {data}")
+    if data.get("status") != "1" or "result" not in data:
+        message = data.get("message", "unknown error")
+        raise ValueError(f"Etherscan request failed: {message}")
 
     return int(data["result"])
-
-
-

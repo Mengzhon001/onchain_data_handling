@@ -2,14 +2,16 @@
 from web3 import Web3, HTTPProvider
 import json
 
-from pprint import pprint
 import os
 from dotenv import load_dotenv
+from requests.exceptions import RequestException
 
 
 load_dotenv()
 
 url = os.getenv("ETH_URL", "")
+if not url:
+    raise SystemExit("ETH_URL is not set. Add a valid Ethereum RPC URL to .env.")
 
 web3 = Web3(HTTPProvider(url))
 
@@ -28,17 +30,23 @@ token0_decimals = 6  # USDC
 token1_decimals = 18 # WETH
 
 contract_factory = web3.eth.contract(address=factory_address, abi=abi_factory)
-pair_address = contract_factory.functions.getPair(token0_addr, token1_addr).call(block_identifier=(blockNo))
-# get the pair contract
-contract_pair = web3.eth.contract(address=pair_address, abi=abi_pair)
+try:
+    pair_address = contract_factory.functions.getPair(token0_addr, token1_addr).call(block_identifier=(blockNo))
+    # get the pair contract
+    contract_pair = web3.eth.contract(address=pair_address, abi=abi_pair)
 
-# get reserves
-Reserves = contract_pair.functions.getReserves().call()
+    # get reserves
+    Reserves = contract_pair.functions.getReserves().call(block_identifier=blockNo)
+except RequestException:
+    raise SystemExit(
+        "Ethereum RPC connection failed. Check that ETH_URL points to an active "
+        "HTTPS endpoint with archive access."
+    ) from None
 
 reserve0 = Reserves[0]/(10**token0_decimals)
 reserve1 = Reserves[1]/(10**token1_decimals)
 
-print(f'Price (token1 per token0): {reserve0/reserve1}')
-print(f'Price (token0 per token1): {reserve1/reserve0}')
+print(f'Price (USDC per WETH): {reserve0/reserve1}')
+print(f'Price (WETH per USDC): {reserve1/reserve0}')
 
-# this price is the average price if you buy all of the WETH in the pool
+# This reserve ratio is the pool's spot price before fees and price impact.

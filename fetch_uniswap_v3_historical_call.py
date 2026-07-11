@@ -2,7 +2,6 @@
 from web3 import Web3, HTTPProvider
 import json
 
-from pprint import pprint
 import os
 from dotenv import load_dotenv
 
@@ -33,5 +32,5 @@ token1_decimals = 18 # WETH
 
 
 price = sqrt_price_x96_to_price(sqrt_price_x96, token0_decimals, token1_decimals)
-print("Price (token1 per token0):", 1/price)
-print("Price (token0 per token1):", price)
+print("Price (USDC per WETH):", 1/price)
+print("Price (WETH per USDC):", price)
