@@ -80,33 +80,103 @@ block; a non-archive endpoint may reject older calls.
 ## Price Samples Over Time
 
 [`fetch_uniswap_historical_prices.py`](fetch_uniswap_historical_prices.py)
-combines the earlier examples into a command-line workflow. For each requested
-UTC timestamp it:
+is a command-line wrapper around
+[`modules/uniswap_price_fetcher.py`](modules/uniswap_price_fetcher.py). It works
+with any compatible Uniswap V2 or V3 pool instead of hardcoding one pool or
+token pair.
+
+The required address arguments are:
+
+- `--pool`: the V2 pair or V3 pool contract.
+- `--base-token`: the token being priced.
+- `--quote-token`: the token used to express that price.
+
+The base and quote addresses must match the pool's on-chain `token0` and
+`token1`, but they may be supplied in either order. For example, using stETH as
+the base and WETH as the quote produces WETH per stETH. Reversing the arguments
+produces stETH per WETH. Token symbols, decimals, and pool order are discovered
+and validated on-chain.
+
+For each requested UTC timestamp the script:
 
 1. Uses Etherscan to find the closest Ethereum block at or before that time.
-2. Reads Uniswap V2 USDC/WETH reserves at that block.
-3. Reads the Uniswap V3 0.05% USDC/WETH pool's `slot0()` at that block.
-4. Writes both prices, quoted as USDC per WETH, to CSV.
+2. Reads V2 reserves or the V3 `slot0()`, according to `--version`.
+3. Converts the pool state into quote-token units per one base token.
+4. Writes the observation and token metadata to CSV.
 
-For example, fetch hourly samples over six hours:
+### Tested V2 example: stETH priced in WETH
 
 ```bash
 python fetch_uniswap_historical_prices.py \
+  --version v2 \
+  --pool 0x4028DAAC072e492d34a3Afdbef0ba7e35D8b55C4 \
+  --base-token 0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84 \
+  --quote-token 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 \
   --start 2025-09-10T00:00:00Z \
   --end 2025-09-10T06:00:00Z \
   --interval-minutes 60 \
-  --output uniswap_prices.csv
+  --output steth_weth_v2.csv
 ```
 
-The CSV contains:
+### Tested V3 example: ezETH priced in WETH
+
+The supplied V3 pool reports ezETH as
+`0xbf5495Efe5DB9ce00f80364C8B423567e58d2110`.
+
+```bash
+python fetch_uniswap_historical_prices.py \
+  --version v3 \
+  --pool 0xBE80225f09645f172B079394312220637C440A63 \
+  --base-token 0xbf5495Efe5DB9ce00f80364C8B423567e58d2110 \
+  --quote-token 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2 \
+  --start 2025-09-10T00:00:00Z \
+  --end 2025-09-10T06:00:00Z \
+  --interval-minutes 60 \
+  --output ezeth_weth_v3.csv
+```
+
+### Using the module directly
+
+The module can also fetch one block without using the CSV script:
+
+```python
+import os
+
+from dotenv import load_dotenv
+from web3 import HTTPProvider, Web3
+
+from modules import UniswapPoolPricer
+
+load_dotenv()
+web3 = Web3(HTTPProvider(os.environ["ETH_URL"]))
+
+pricer = UniswapPoolPricer(
+    web3=web3,
+    pool_version="v2",
+    pool_address="0x4028DAAC072e492d34a3Afdbef0ba7e35D8b55C4",
+    base_token_address="0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84",
+    quote_token_address="0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+)
+price = pricer.get_price(23328981)
+print(f"1 {price.base_token.symbol} = {price.quote_per_base} {price.quote_token.symbol}")
+```
+
+`get_price()` accepts an Ethereum block number or a Web3 block identifier such
+as `"latest"`. It returns a `PoolPrice` dataclass with the pool, block, token
+metadata, timestamp, and `Decimal` price.
+
+### CSV output
 
 | Column | Meaning |
 | --- | --- |
 | `requested_time_utc` | Requested sample time |
 | `block_number` | Closest block at or before the requested time |
 | `block_time_utc` | Actual timestamp of that block |
-| `v2_usdc_per_weth` | Uniswap V2 reserve-ratio price |
-| `v3_usdc_per_weth` | Uniswap V3 `slot0` spot price |
+| `pool_version` | `v2` or `v3` |
+| `pool_address` | Pool contract used for the observation |
+| `base_symbol`, `base_address` | Token being priced |
+| `quote_symbol`, `quote_address` | Token used to express the price |
+| `quote_per_base` | Units of quote token per one base token |
 
 The start and end are inclusive. If the end does not align with the interval,
 the script adds one final sample exactly at the end time. Use longer intervals
@@ -143,10 +213,11 @@ Change the transaction signature to inspect another Raydium transaction.
 ```text
 abi_json/                              Contract ABIs used by Web3.py
 modules/                               Shared decoders and conversion helpers
+modules/uniswap_price_fetcher.py       Generic V2/V3 pool pricing module
 fetch_decode_events_eth_uniswap.py     Uniswap V2/V3 event-log example
 fetch_uniswap_v2_historical_call.py    One-block V2 price example
 fetch_uniswap_v3_historical_call.py    One-block V3 price example
-fetch_uniswap_historical_prices.py     Time-range V2/V3 CSV sampler
+fetch_uniswap_historical_prices.py     Generic pool time-range CSV wrapper
 get_blockno_by_time.py                 Datetime-to-block example
 fetch_decode_logs_sol_ray.py           Solana/Raydium log example
 ```
@@ -157,4 +228,6 @@ fetch_decode_logs_sol_ray.py           Solana/Raydium log example
 - TLS or connection errors: replace the RPC URL with an active provider endpoint.
 - Historical-state errors: use an Ethereum archive endpoint or choose a newer block.
 - Etherscan errors: verify `ETHERSCAN_API_KEY` and reduce the request rate.
+- Pool-token mismatch: pass exactly the two addresses returned by `token0()` and
+  `token1()` for that pool.
 - Empty log results: choose a block range containing matching swap events.
